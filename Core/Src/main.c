@@ -35,7 +35,8 @@
 
 /* Private define ------------------------------------------------------------*/
 /* USER CODE BEGIN PD */
-
+#define IMU_ADDRESS (0x68 << 1)
+#define READING_SIZE 14
 /* USER CODE END PD */
 
 /* Private macro -------------------------------------------------------------*/
@@ -53,8 +54,12 @@
 void SystemClock_Config(void);
 /* USER CODE BEGIN PFP */
 void uart_send_message_uint8(uint8_t value);
+void uart_send_message_int16(int16_t value);
 void uart_send_message_hex(uint8_t value);
+void uart_send_return_space(void);
 HAL_StatusTypeDef IMU_init(void);
+uint8_t get_data(uint8_t *data);
+
 /* USER CODE END PFP */
 
 /* Private user code ---------------------------------------------------------*/
@@ -70,7 +75,15 @@ int main(void)
 {
 
   /* USER CODE BEGIN 1 */
-
+  uint8_t data[READING_SIZE];
+  int16_t joined_data[7];
+//  int16_t accel_x;
+//  int16_t accel_y;
+//  int16_t accel_z;
+//  int16_t temp;
+//  int16_t gyro_x;
+//  int16_t gyro_y;
+//  int16_t gyro_z;
   /* USER CODE END 1 */
 
   /* MCU Configuration--------------------------------------------------------*/
@@ -109,6 +122,22 @@ int main(void)
 		  HAL_Delay(250);
 		  HAL_GPIO_TogglePin(GPIOA, GPIO_PIN_5);
 	  }
+
+	  if (get_data(data) == HAL_OK) {
+		  for (int i = 0; i < 7; i++) {
+			  joined_data[i] = (data[i * 2] << 8) | data[(i * 2) + 1];
+			  uart_send_message_int16(joined_data[i]);
+		  }
+//		  accel_x = (data[0] << 8) | data[1];
+//		  accel_y = (data[2] << 8) | data[3];
+//		  accel_z = (data[4] << 8) | data[5];
+//		  temp = (data[6] << 8) | data[7];
+//		  gyro_x = (data[8] << 8) | data[9];;
+//		  gyro_y = (data[10] << 8) | data[11];;
+//		  gyro_z = (data[12] << 8) | data[13];;
+	  }
+	  uart_send_return_space();
+	  HAL_Delay(500);
   }
   /* USER CODE END 3 */
 
@@ -162,10 +191,20 @@ void uart_send_message_uint8(uint8_t value) {
 	HAL_UART_Transmit(&huart2, (uint8_t *)text, length_message, 1000);
 }
 
+void uart_send_message_int16(int16_t value) {
+	char text[32];
+	int length_message = snprintf(text, sizeof(text), "%d\r\n", value);
+	HAL_UART_Transmit(&huart2, (uint8_t *)text, length_message, 1000);
+}
+
 void uart_send_message_hex(uint8_t value) {
 	char text[32];
 	int length_message = snprintf(text, sizeof(text), "0x%02X\r\n", value);
 	HAL_UART_Transmit(&huart2, (uint8_t *)text, length_message, 1000);
+}
+
+void uart_send_return_space(void) {
+	HAL_UART_Transmit(&huart2, (uint8_t *)"\r\n", 2, 1000);
 }
 
 HAL_StatusTypeDef IMU_init(void) {
@@ -176,7 +215,7 @@ HAL_StatusTypeDef IMU_init(void) {
 
 	HAL_Delay(200);
 
-	state = HAL_I2C_Mem_Read(&hi2c1, 0x68 << 1, 0x75, I2C_MEMADD_SIZE_8BIT, &Whoami, sizeof(Whoami), 1000);
+	state = HAL_I2C_Mem_Read(&hi2c1, IMU_ADDRESS, 0x75, I2C_MEMADD_SIZE_8BIT, &Whoami, sizeof(Whoami), 1000);
 	if (state != HAL_OK) {
 		return state;
 	}
@@ -187,19 +226,19 @@ HAL_StatusTypeDef IMU_init(void) {
 
 	uart_send_message_hex(Whoami);
 
-	state = HAL_I2C_Mem_Read(&hi2c1, 0x68 << 1, 0x6B, I2C_MEMADD_SIZE_8BIT, &pWR_MGMT_1, sizeof(pWR_MGMT_1), 1000);
+	state = HAL_I2C_Mem_Read(&hi2c1, IMU_ADDRESS, 0x6B, I2C_MEMADD_SIZE_8BIT, &pWR_MGMT_1, sizeof(pWR_MGMT_1), 1000);
 	if (state != HAL_OK) {
 		return state;
 	}
 	uart_send_message_hex(pWR_MGMT_1);
 
 	uint8_t no_sleep = pWR_MGMT_1 & 0xBF;
-	state = HAL_I2C_Mem_Write(&hi2c1, 0x68 << 1, 0x6B, I2C_MEMADD_SIZE_8BIT, &no_sleep, sizeof(no_sleep), 100);
+	state = HAL_I2C_Mem_Write(&hi2c1, IMU_ADDRESS, 0x6B, I2C_MEMADD_SIZE_8BIT, &no_sleep, sizeof(no_sleep), 100);
 	if (state != HAL_OK) {
 		return state;
 	}
 
-	state = HAL_I2C_Mem_Read(&hi2c1, 0x68 << 1, 0x6B, I2C_MEMADD_SIZE_8BIT, &pWR_MGMT_1, sizeof(pWR_MGMT_1), 1000);
+	state = HAL_I2C_Mem_Read(&hi2c1, IMU_ADDRESS, 0x6B, I2C_MEMADD_SIZE_8BIT, &pWR_MGMT_1, sizeof(pWR_MGMT_1), 1000);
 	if (state != HAL_OK) {
 		return state;
 	}
@@ -210,6 +249,10 @@ HAL_StatusTypeDef IMU_init(void) {
 	uart_send_message_hex(pWR_MGMT_1);
 
 	return HAL_OK;
+}
+
+HAL_StatusTypeDef get_data(uint8_t *data) {
+	return HAL_I2C_Mem_Read(&hi2c1, IMU_ADDRESS, 0x3B, I2C_MEMADD_SIZE_8BIT, data, READING_SIZE, 1000);
 }
 /* USER CODE END 4 */
 
