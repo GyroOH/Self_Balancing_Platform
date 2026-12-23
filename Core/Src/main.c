@@ -52,17 +52,14 @@
 /* Private function prototypes -----------------------------------------------*/
 void SystemClock_Config(void);
 /* USER CODE BEGIN PFP */
-
+void uart_send_message_uint8(uint8_t value);
+void uart_send_message_hex(uint8_t value);
+HAL_StatusTypeDef IMU_init(void);
 /* USER CODE END PFP */
 
 /* Private user code ---------------------------------------------------------*/
 /* USER CODE BEGIN 0 */
-uint8_t msg_good[] = "good\r\n";
-uint8_t msg_bad0[] = "bad0\r\n";
-uint8_t msg_bad1[] = "bad1\r\n";
-uint8_t msg_bad2[] = "bad2\r\n";
-uint8_t mem_sensor;
-char texto[32];
+
 /* USER CODE END 0 */
 
 /**
@@ -73,9 +70,7 @@ int main(void)
 {
 
   /* USER CODE BEGIN 1 */
-	uint8_t pWR_MGMT_1;
-	char text_pwr[16];
-	char text_error[16];
+
   /* USER CODE END 1 */
 
   /* MCU Configuration--------------------------------------------------------*/
@@ -91,7 +86,7 @@ int main(void)
   SystemClock_Config();
 
   /* USER CODE BEGIN SysInit */
-  HAL_Delay(100);
+
   /* USER CODE END SysInit */
 
   /* Initialize all configured peripherals */
@@ -99,35 +94,8 @@ int main(void)
   MX_I2C1_Init();
   MX_USART2_UART_Init();
   /* USER CODE BEGIN 2 */
-
-  HAL_StatusTypeDef error_read = HAL_I2C_Mem_Read(&hi2c1, 0x68 << 1, 0x6B, I2C_MEMADD_SIZE_8BIT, &pWR_MGMT_1, sizeof(pWR_MGMT_1), 1000);
-  if (error_read != HAL_OK) {
- 		 		 HAL_UART_Transmit(&huart2, msg_bad0, strlen((char *)msg_bad0), 1000);
- 		 		 int length_error = snprintf(text_error, sizeof(text_error), "%d\r\n", error_read);
- 		 		 HAL_UART_Transmit(&huart2, (uint8_t *)text_error, length_error, 1000);
- 		 		 HAL_GPIO_WritePin(GPIOA, GPIO_PIN_5, GPIO_PIN_SET);
- 		 		 int pinwhat8 = HAL_GPIO_ReadPin(GPIOB, GPIO_PIN_8);
- 		 		 int pinwhat9 = HAL_GPIO_ReadPin(GPIOB, GPIO_PIN_9);
- 		 		 length_error = snprintf(text_error, sizeof(text_error), "%d\r\n", pinwhat8);
- 		 		 HAL_UART_Transmit(&huart2, (uint8_t *)text_error, length_error, 1000);
- 		 		 length_error = snprintf(text_error, sizeof(text_error), "%d\r\n", pinwhat9);
- 		 		 HAL_UART_Transmit(&huart2, (uint8_t *)text_error, length_error, 1000);
- 		 	  } else {
- 		 		  int length_pwr = snprintf(text_pwr, sizeof(text_pwr), "0x%02X\r\n", pWR_MGMT_1);
-	 			  HAL_UART_Transmit(&huart2, (uint8_t *)text_pwr, length_pwr, 100);
- 		 		  HAL_GPIO_WritePin(GPIOA, GPIO_PIN_5, GPIO_PIN_RESET);
- 		 		  uint8_t no_sleep = pWR_MGMT_1 & 0xBF;
- 		 		  if (HAL_I2C_Mem_Write(&hi2c1, 0x68 << 1, 0x6B, I2C_MEMADD_SIZE_8BIT, &no_sleep, sizeof(no_sleep), 100) != HAL_OK) {
- 		 		 		 		 HAL_UART_Transmit(&huart2, msg_bad1, strlen((char *)msg_bad1), 1000);
- 		 		 		 		 HAL_GPIO_WritePin(GPIOA, GPIO_PIN_5, GPIO_PIN_SET);
- 		 		 		 	  } else {
-
- 		 		 		 		  HAL_I2C_Mem_Read(&hi2c1, 0x68 << 1, 0x6B, I2C_MEMADD_SIZE_8BIT, &pWR_MGMT_1, sizeof(pWR_MGMT_1), 100);
- 		 		 		 		  int length_pwr = snprintf(text_pwr, sizeof(text_pwr), "0x%02X\r\n", pWR_MGMT_1);
- 		 			 			  HAL_UART_Transmit(&huart2, (uint8_t *)text_pwr, length_pwr, 100);
- 		 		 		 		  HAL_GPIO_WritePin(GPIOA, GPIO_PIN_5, GPIO_PIN_RESET);
- 		 		 		 	  }
- 		 	  }
+  HAL_StatusTypeDef imu_status = IMU_init();
+  uart_send_message_uint8(imu_status);
   /* USER CODE END 2 */
 
   /* Infinite loop */
@@ -137,6 +105,10 @@ int main(void)
     /* USER CODE END WHILE */
 
     /* USER CODE BEGIN 3 */
+	  if (imu_status != HAL_OK) {
+		  HAL_Delay(250);
+		  HAL_GPIO_TogglePin(GPIOA, GPIO_PIN_5);
+	  }
   }
   /* USER CODE END 3 */
 
@@ -184,7 +156,61 @@ void SystemClock_Config(void)
 }
 
 /* USER CODE BEGIN 4 */
+void uart_send_message_uint8(uint8_t value) {
+	char text[32];
+	int length_message = snprintf(text, sizeof(text), "%d\r\n", value);
+	HAL_UART_Transmit(&huart2, (uint8_t *)text, length_message, 1000);
+}
 
+void uart_send_message_hex(uint8_t value) {
+	char text[32];
+	int length_message = snprintf(text, sizeof(text), "0x%02X\r\n", value);
+	HAL_UART_Transmit(&huart2, (uint8_t *)text, length_message, 1000);
+}
+
+HAL_StatusTypeDef IMU_init(void) {
+	HAL_StatusTypeDef state;
+
+	uint8_t Whoami;
+	uint8_t pWR_MGMT_1;
+
+	HAL_Delay(200);
+
+	state = HAL_I2C_Mem_Read(&hi2c1, 0x68 << 1, 0x75, I2C_MEMADD_SIZE_8BIT, &Whoami, sizeof(Whoami), 1000);
+	if (state != HAL_OK) {
+		return state;
+	}
+	if (Whoami != 0x70) {
+		return HAL_ERROR;
+	}
+
+
+	uart_send_message_hex(Whoami);
+
+	state = HAL_I2C_Mem_Read(&hi2c1, 0x68 << 1, 0x6B, I2C_MEMADD_SIZE_8BIT, &pWR_MGMT_1, sizeof(pWR_MGMT_1), 1000);
+	if (state != HAL_OK) {
+		return state;
+	}
+	uart_send_message_hex(pWR_MGMT_1);
+
+	uint8_t no_sleep = pWR_MGMT_1 & 0xBF;
+	state = HAL_I2C_Mem_Write(&hi2c1, 0x68 << 1, 0x6B, I2C_MEMADD_SIZE_8BIT, &no_sleep, sizeof(no_sleep), 100);
+	if (state != HAL_OK) {
+		return state;
+	}
+
+	state = HAL_I2C_Mem_Read(&hi2c1, 0x68 << 1, 0x6B, I2C_MEMADD_SIZE_8BIT, &pWR_MGMT_1, sizeof(pWR_MGMT_1), 1000);
+	if (state != HAL_OK) {
+		return state;
+	}
+	if ((pWR_MGMT_1 & 0x40) != 0x00) {
+		return HAL_ERROR;
+	}
+
+	uart_send_message_hex(pWR_MGMT_1);
+
+	return HAL_OK;
+}
 /* USER CODE END 4 */
 
 /**
