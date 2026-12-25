@@ -58,7 +58,8 @@ void uart_send_message_int16(int16_t value);
 void uart_send_message_hex(uint8_t value);
 void uart_send_return_space(void);
 HAL_StatusTypeDef IMU_init(void);
-uint8_t get_data(uint8_t *data);
+HAL_StatusTypeDef get_data(uint8_t *data);
+HAL_StatusTypeDef calibrate_imu_gyro(int16_t *cal_gyro_avg);
 
 /* USER CODE END PFP */
 
@@ -76,14 +77,10 @@ int main(void)
 
   /* USER CODE BEGIN 1 */
   uint8_t data[READING_SIZE];
-  int16_t joined_data[7];
-//  int16_t accel_x;
-//  int16_t accel_y;
-//  int16_t accel_z;
-//  int16_t temp;
-//  int16_t gyro_x;
-//  int16_t gyro_y;
-//  int16_t gyro_z;
+  int16_t joined_data[READING_SIZE / 2];
+  int16_t cal_gyro_avg[3];
+  int16_t bias[READING_SIZE / 2] = {0};
+
   /* USER CODE END 1 */
 
   /* MCU Configuration--------------------------------------------------------*/
@@ -109,6 +106,24 @@ int main(void)
   /* USER CODE BEGIN 2 */
   HAL_StatusTypeDef imu_status = IMU_init();
   uart_send_message_uint8(imu_status);
+
+  if (imu_status == HAL_OK) {
+	  imu_status = calibrate_imu_gyro(cal_gyro_avg);
+  }
+
+  if (imu_status != HAL_OK) {
+	  uart_send_message_uint8(imu_status);
+	  while(1) {
+		  HAL_Delay(250);
+		  HAL_GPIO_TogglePin(GPIOA, GPIO_PIN_5);
+	  }
+  }
+
+  for (int i = 0; i < 3; i++) {
+	  uart_send_message_int16(cal_gyro_avg[i]);
+	  bias[4 + i] = cal_gyro_avg[i];
+  }
+
   /* USER CODE END 2 */
 
   /* Infinite loop */
@@ -118,23 +133,11 @@ int main(void)
     /* USER CODE END WHILE */
 
     /* USER CODE BEGIN 3 */
-	  if (imu_status != HAL_OK) {
-		  HAL_Delay(250);
-		  HAL_GPIO_TogglePin(GPIOA, GPIO_PIN_5);
-	  }
-
 	  if (get_data(data) == HAL_OK) {
-		  for (int i = 0; i < 7; i++) {
-			  joined_data[i] = (data[i * 2] << 8) | data[(i * 2) + 1];
+		  for (int i = 0; i < READING_SIZE / 2; i++) {
+			  joined_data[i] = ((data[i * 2] << 8) | data[(i * 2) + 1])  - bias[i];
 			  uart_send_message_int16(joined_data[i]);
 		  }
-//		  accel_x = (data[0] << 8) | data[1];
-//		  accel_y = (data[2] << 8) | data[3];
-//		  accel_z = (data[4] << 8) | data[5];
-//		  temp = (data[6] << 8) | data[7];
-//		  gyro_x = (data[8] << 8) | data[9];;
-//		  gyro_y = (data[10] << 8) | data[11];;
-//		  gyro_z = (data[12] << 8) | data[13];;
 	  }
 	  uart_send_return_space();
 	  HAL_Delay(500);
@@ -223,7 +226,6 @@ HAL_StatusTypeDef IMU_init(void) {
 		return HAL_ERROR;
 	}
 
-
 	uart_send_message_hex(Whoami);
 
 	state = HAL_I2C_Mem_Read(&hi2c1, IMU_ADDRESS, 0x6B, I2C_MEMADD_SIZE_8BIT, &pWR_MGMT_1, sizeof(pWR_MGMT_1), 1000);
@@ -253,6 +255,36 @@ HAL_StatusTypeDef IMU_init(void) {
 
 HAL_StatusTypeDef get_data(uint8_t *data) {
 	return HAL_I2C_Mem_Read(&hi2c1, IMU_ADDRESS, 0x3B, I2C_MEMADD_SIZE_8BIT, data, READING_SIZE, 1000);
+}
+
+HAL_StatusTypeDef calibrate_imu_gyro(int16_t *cal_gyro_avg) {
+	  int32_t cal_gyro[3];
+	  uint8_t data[READING_SIZE];
+	  int16_t joined_data[7];
+	  int samples = 0;
+
+	  for (int i = 0; i < 3; i++) {
+		  cal_gyro[i] = 0;
+	  }
+
+	  while (samples != 500) {
+		  HAL_StatusTypeDef return_status = get_data(data);
+		  if (return_status == HAL_OK) {
+			  for (int i = 0; i < READING_SIZE / 2; i++) {
+				  joined_data[i] = (data[i * 2] << 8) | data[(i * 2) + 1];
+			  }
+			  cal_gyro[0] += joined_data[4];
+			  cal_gyro[1] += joined_data[5];
+			  cal_gyro[2] += joined_data[6];
+		  } else {return return_status;}
+		  samples += 1;
+		  HAL_Delay(10);
+	  }
+
+	  for (int i = 0; i < 3; i++) {
+		  cal_gyro_avg[i] = cal_gyro[i] / 500;
+	  }
+	  return HAL_OK;
 }
 /* USER CODE END 4 */
 
