@@ -19,6 +19,7 @@
 /* Includes ------------------------------------------------------------------*/
 #include "main.h"
 #include "i2c.h"
+#include "tim.h"
 #include "usart.h"
 #include "gpio.h"
 
@@ -60,7 +61,7 @@ void uart_send_return_space(void);
 HAL_StatusTypeDef IMU_init(void);
 HAL_StatusTypeDef get_data(uint8_t *data);
 HAL_StatusTypeDef calibrate_imu_gyro(int16_t *cal_gyro_avg);
-
+void set_servo_angle(TIM_HandleTypeDef *htim, uint32_t channel, uint8_t angle);
 /* USER CODE END PFP */
 
 /* Private user code ---------------------------------------------------------*/
@@ -103,6 +104,7 @@ int main(void)
   MX_GPIO_Init();
   MX_I2C1_Init();
   MX_USART2_UART_Init();
+  MX_TIM3_Init();
   /* USER CODE BEGIN 2 */
   HAL_StatusTypeDef imu_status = IMU_init();
   uart_send_message_uint8(imu_status);
@@ -124,6 +126,8 @@ int main(void)
 	  bias[4 + i] = cal_gyro_avg[i];
   }
 
+  HAL_TIM_PWM_Start(&htim3, TIM_CHANNEL_1);
+
   /* USER CODE END 2 */
 
   /* Infinite loop */
@@ -139,11 +143,17 @@ int main(void)
 			  uart_send_message_int16(joined_data[i]);
 		  }
 	  }
+
+	  for (int i = 0; i <= 360; i++) {
+		  int angle = (i > 180) ? 360 - i : i;
+		  set_servo_angle(&htim3, TIM_CHANNEL_1, angle);
+		  HAL_Delay(100);
+	  }
+
 	  uart_send_return_space();
 	  HAL_Delay(500);
   }
   /* USER CODE END 3 */
-
 }
 
 /**
@@ -285,6 +295,18 @@ HAL_StatusTypeDef calibrate_imu_gyro(int16_t *cal_gyro_avg) {
 		  cal_gyro_avg[i] = cal_gyro[i] / 500;
 	  }
 	  return HAL_OK;
+}
+
+void set_servo_angle(TIM_HandleTypeDef *htim, uint32_t channel, uint8_t angle) {
+	/*500 and 1000
+	 * try 250 and 1250*/
+	int pulse_min = 500;
+	int pulse_max = 1000;
+	if (angle > 180) {
+		angle = 180;
+	}
+	uint32_t pulse_length = pulse_min + (angle * (pulse_max - pulse_min) / 180);
+	__HAL_TIM_SET_COMPARE(htim, channel, pulse_length);
 }
 /* USER CODE END 4 */
 
