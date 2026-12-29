@@ -38,6 +38,7 @@
 /* USER CODE BEGIN PD */
 #define IMU_ADDRESS (0x68 << 1)
 #define READING_SIZE 14
+#define AXIS_NUMBER 3
 /* USER CODE END PD */
 
 /* Private macro -------------------------------------------------------------*/
@@ -61,7 +62,7 @@ void uart_send_return_space(void);
 HAL_StatusTypeDef IMU_init(void);
 HAL_StatusTypeDef get_data(uint8_t *data);
 HAL_StatusTypeDef calibrate_imu_gyro(int16_t *cal_gyro_avg);
-void set_servo_angle(TIM_HandleTypeDef *htim, uint32_t channel, uint8_t angle);
+void set_servo_angle(TIM_HandleTypeDef *htim, uint32_t channel, uint8_t angle_deg);
 /* USER CODE END PFP */
 
 /* Private user code ---------------------------------------------------------*/
@@ -81,6 +82,9 @@ int main(void)
   int16_t joined_data[READING_SIZE / 2];
   int16_t cal_gyro_avg[3];
   int16_t bias[READING_SIZE / 2] = {0};
+  float accel_data_g[3] = {0};
+  float gyro_data_dps[3] = {0};
+
 
   /* USER CODE END 1 */
 
@@ -140,18 +144,27 @@ int main(void)
 	  if (get_data(data) == HAL_OK) {
 		  for (int i = 0; i < READING_SIZE / 2; i++) {
 			  joined_data[i] = ((data[i * 2] << 8) | data[(i * 2) + 1])  - bias[i];
-			  uart_send_message_int16(joined_data[i]);
+//			  uart_send_message_int16(joined_data[i]);
+		  }
+
+		  for (int i = 0; i < AXIS_NUMBER; i++) {
+			  accel_data_g[i] = joined_data[i] / 16384.0f;
+			  gyro_data_dps[i] = joined_data[4 + i] / 131.0f;
+		  }
+
+		  uart_send_message_int16(joined_data[4]);
+//		  set_servo_angle(&htim3, TIM_CHANNEL_1, 90);
+		  for (int i = 0; i <= 360; i++) {
+		  	int angle = (i > 180) ? 360 - i : i;
+		  	set_servo_angle(&htim3, TIM_CHANNEL_1, angle);
+		  	HAL_Delay(100);
 		  }
 	  }
 
-	  for (int i = 0; i <= 360; i++) {
-		  int angle = (i > 180) ? 360 - i : i;
-		  set_servo_angle(&htim3, TIM_CHANNEL_1, angle);
-		  HAL_Delay(100);
-	  }
+
 
 	  uart_send_return_space();
-	  HAL_Delay(500);
+	  HAL_Delay(100);
   }
   /* USER CODE END 3 */
 }
@@ -297,16 +310,24 @@ HAL_StatusTypeDef calibrate_imu_gyro(int16_t *cal_gyro_avg) {
 	  return HAL_OK;
 }
 
-void set_servo_angle(TIM_HandleTypeDef *htim, uint32_t channel, uint8_t angle) {
+void set_servo_angle(TIM_HandleTypeDef *htim, uint32_t channel, uint8_t angle_deg) {
 	/*500 and 1000
 	 * try 250 and 1250*/
 	int pulse_min = 500;
 	int pulse_max = 1000;
-	if (angle > 180) {
-		angle = 180;
+	if (angle_deg > 180) {
+		angle_deg = 180;
 	}
-	uint32_t pulse_length = pulse_min + (angle * (pulse_max - pulse_min) / 180);
+	uint32_t pulse_length = pulse_min + (angle_deg * (pulse_max - pulse_min) / 180);
 	__HAL_TIM_SET_COMPARE(htim, channel, pulse_length);
+
+	/*TEST
+//	  for (int i = 0; i <= 360; i++) {
+//		  int angle = (i > 180) ? 360 - i : i;
+//		  set_servo_angle(&htim3, TIM_CHANNEL_1, angle);
+//		  HAL_Delay(100);
+//	  }
+ */
 }
 /* USER CODE END 4 */
 
