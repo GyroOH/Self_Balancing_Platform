@@ -40,9 +40,11 @@
 #define IMU_ADDRESS (0x68 << 1)
 #define READING_SIZE 14
 #define AXIS_NUMBER 3
-#define RAD_TO_DEG 180 / 3.1415f
+#define RAD_TO_DEG (180.0f / 3.14159f)
 #define SAMPLE_TIME 10
-#define ALPHA 0.98
+#define ALPHA 0.98f
+#define BASELINE 0.60f
+#define K 0.063f
 /* USER CODE END PD */
 
 /* Private macro -------------------------------------------------------------*/
@@ -68,7 +70,7 @@ void uart_send_return_space(void);
 HAL_StatusTypeDef IMU_init(void);
 HAL_StatusTypeDef get_data(uint8_t *data);
 HAL_StatusTypeDef calibrate_imu_gyro(int16_t *cal_gyro_avg);
-void set_servo_angle(TIM_HandleTypeDef *htim, uint32_t channel, uint8_t angle_deg);
+void set_servo_angle(TIM_HandleTypeDef *htim, uint32_t channel, float angle_deg);
 /* USER CODE END PFP */
 
 /* Private user code ---------------------------------------------------------*/
@@ -144,10 +146,12 @@ int main(void)
   /* USER CODE BEGIN WHILE */
   uint32_t t_b = HAL_GetTick();
   int counter = 0;
-  float angle_gyro_y = 0.0f;
   float angle_acc = 0.0f;
   float pred_angle = 0.0f;
   float final_angle = 0.0f;
+  float error = 0.0f;
+  float servo_deg = 90.0f;
+  set_servo_angle(&htim3, TIM_CHANNEL_1, servo_deg);
   while (1)
   {
     /* USER CODE END WHILE */
@@ -167,13 +171,23 @@ int main(void)
 			  angle_acc = atan2f(accel_data_g[0], accel_data_g[2]) * RAD_TO_DEG;
 			  pred_angle = final_angle - gyro_data_dps[1] * SAMPLE_TIME / 1000.0f;
 			  final_angle = (1 - ALPHA) * angle_acc + ALPHA * pred_angle;
-			  if (counter >= 10) {
-				  uart_send_message_float(final_angle);
 
+			  error = final_angle - BASELINE;
+			  if (fabsf(error) > 1.0f) {
+				  servo_deg = servo_deg + K * error;
+				  if (servo_deg > 180.0f) {
+					  servo_deg = 180.0f;
+				  } else if (servo_deg < 0.0f) {
+					  servo_deg = 0.0f;
+				  }
+				  set_servo_angle(&htim3, TIM_CHANNEL_1, servo_deg);
+			  }
+
+			  counter++;
+			  if (counter >= 10) {
+				  uart_send_message_2float(final_angle, servo_deg);
 				  counter = 0;
 			  }
-			  counter ++;
-
 		  }
 
 //		  uart_send_message_float(accel_data_g[1]);
@@ -340,13 +354,15 @@ HAL_StatusTypeDef calibrate_imu_gyro(int16_t *cal_gyro_avg) {
 	  return HAL_OK;
 }
 
-void set_servo_angle(TIM_HandleTypeDef *htim, uint32_t channel, uint8_t angle_deg) {
+void set_servo_angle(TIM_HandleTypeDef *htim, uint32_t channel, float angle_deg) {
 	/*500 and 1000
 	 * try 250 and 1250*/
 	int pulse_min = 500;
 	int pulse_max = 1000;
 	if (angle_deg > 180) {
 		angle_deg = 180;
+	} else if (angle_deg < 0) {
+		angle_deg = 0;
 	}
 	uint32_t pulse_length = pulse_min + (angle_deg * (pulse_max - pulse_min) / 180);
 	__HAL_TIM_SET_COMPARE(htim, channel, pulse_length);
