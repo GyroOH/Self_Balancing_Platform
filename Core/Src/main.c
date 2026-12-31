@@ -27,6 +27,7 @@
 /* USER CODE BEGIN Includes */
 #include <string.h>
 #include <stdio.h>
+#include <math.h>
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -39,6 +40,9 @@
 #define IMU_ADDRESS (0x68 << 1)
 #define READING_SIZE 14
 #define AXIS_NUMBER 3
+#define RAD_TO_DEG 180 / 3.1415f
+#define SAMPLE_TIME 10
+#define ALPHA 0.98
 /* USER CODE END PD */
 
 /* Private macro -------------------------------------------------------------*/
@@ -58,6 +62,8 @@ void SystemClock_Config(void);
 void uart_send_message_uint8(uint8_t value);
 void uart_send_message_int16(int16_t value);
 void uart_send_message_hex(uint8_t value);
+void uart_send_message_float(float value);
+void uart_send_message_2float(float value1, float value2);
 void uart_send_return_space(void);
 HAL_StatusTypeDef IMU_init(void);
 HAL_StatusTypeDef get_data(uint8_t *data);
@@ -136,35 +142,48 @@ int main(void)
 
   /* Infinite loop */
   /* USER CODE BEGIN WHILE */
+  uint32_t t_b = HAL_GetTick();
+  int counter = 0;
+  float angle_gyro_y = 0.0f;
+  float angle_acc = 0.0f;
+  float pred_angle = 0.0f;
+  float final_angle = 0.0f;
   while (1)
   {
     /* USER CODE END WHILE */
 
     /* USER CODE BEGIN 3 */
-	  if (get_data(data) == HAL_OK) {
-		  for (int i = 0; i < READING_SIZE / 2; i++) {
-			  joined_data[i] = ((data[i * 2] << 8) | data[(i * 2) + 1])  - bias[i];
-//			  uart_send_message_int16(joined_data[i]);
+	  if(HAL_GetTick() - t_b >= 10) {
+		  t_b = t_b + 10;
+		  if (get_data(data) == HAL_OK) {
+			  for (int i = 0; i < READING_SIZE / 2; i++) {
+				  joined_data[i] = ((data[i * 2] << 8) | data[(i * 2) + 1])  - bias[i];
+	//			  uart_send_message_int16(joined_data[i]);
+			  }
+			  for (int i = 0; i < AXIS_NUMBER; i++) {
+				  accel_data_g[i] = joined_data[i] / 16384.0f;
+				  gyro_data_dps[i] = joined_data[4 + i] / 131.0f;
+			  }
+			  angle_acc = atan2f(accel_data_g[0], accel_data_g[2]) * RAD_TO_DEG;
+			  pred_angle = final_angle - gyro_data_dps[1] * SAMPLE_TIME / 1000.0f;
+			  final_angle = (1 - ALPHA) * angle_acc + ALPHA * pred_angle;
+			  if (counter >= 10) {
+				  uart_send_message_float(final_angle);
+
+				  counter = 0;
+			  }
+			  counter ++;
+
 		  }
 
-		  for (int i = 0; i < AXIS_NUMBER; i++) {
-			  accel_data_g[i] = joined_data[i] / 16384.0f;
-			  gyro_data_dps[i] = joined_data[4 + i] / 131.0f;
-		  }
+//		  uart_send_message_float(accel_data_g[1]);
+//		  uart_send_message_float(accel_data_g[2]);
+//		  uart_send_message_float(gyro_data_dps[0]);
+//		  uart_send_message_float(gyro_data_dps[1]);
+//		  uart_send_message_float(gyro_data_dps[2]);
 
-		  uart_send_message_int16(joined_data[4]);
 //		  set_servo_angle(&htim3, TIM_CHANNEL_1, 90);
-		  for (int i = 0; i <= 360; i++) {
-		  	int angle = (i > 180) ? 360 - i : i;
-		  	set_servo_angle(&htim3, TIM_CHANNEL_1, angle);
-		  	HAL_Delay(100);
-		  }
 	  }
-
-
-
-	  uart_send_return_space();
-	  HAL_Delay(100);
   }
   /* USER CODE END 3 */
 }
@@ -226,6 +245,17 @@ void uart_send_message_int16(int16_t value) {
 void uart_send_message_hex(uint8_t value) {
 	char text[32];
 	int length_message = snprintf(text, sizeof(text), "0x%02X\r\n", value);
+	HAL_UART_Transmit(&huart2, (uint8_t *)text, length_message, 1000);
+}
+
+void uart_send_message_float(float value) {
+	char text[32];
+	int length_message = snprintf(text, sizeof(text), "%.2f\r\n", value);
+	HAL_UART_Transmit(&huart2, (uint8_t *)text, length_message, 1000);
+}
+void uart_send_message_2float(float value1, float value2) {
+	char text[32];
+	int length_message = snprintf(text, sizeof(text), "%.2f %.2f\r\n", value1, value2);
 	HAL_UART_Transmit(&huart2, (uint8_t *)text, length_message, 1000);
 }
 
