@@ -63,10 +63,6 @@ void SystemClock_Config(void);
 /* USER CODE BEGIN PFP */
 void uart_send_message_uint8(uint8_t value);
 void uart_send_message_int16(int16_t value);
-void uart_send_message_hex(uint8_t value);
-void uart_send_message_float(float value);
-void uart_send_message_2float(float value1, float value2);
-void uart_send_return_space(void);
 HAL_StatusTypeDef IMU_init(void);
 HAL_StatusTypeDef get_data(uint8_t *data);
 HAL_StatusTypeDef calibrate_imu_gyro(int16_t *cal_gyro_avg);
@@ -145,7 +141,6 @@ int main(void)
   /* Infinite loop */
   /* USER CODE BEGIN WHILE */
   uint32_t t_b = HAL_GetTick();
-  int counter = 0;
   float angle_acc = 0.0f;
   float pred_angle = 0.0f;
   float final_angle = 0.0f;
@@ -162,7 +157,6 @@ int main(void)
 		  if (get_data(data) == HAL_OK) {
 			  for (int i = 0; i < READING_SIZE / 2; i++) {
 				  joined_data[i] = ((data[i * 2] << 8) | data[(i * 2) + 1])  - bias[i];
-	//			  uart_send_message_int16(joined_data[i]);
 			  }
 			  for (int i = 0; i < AXIS_NUMBER; i++) {
 				  accel_data_g[i] = joined_data[i] / 16384.0f;
@@ -182,21 +176,7 @@ int main(void)
 				  }
 				  set_servo_angle(&htim3, TIM_CHANNEL_1, servo_deg);
 			  }
-
-			  counter++;
-			  if (counter >= 10) {
-				  uart_send_message_2float(final_angle, servo_deg);
-				  counter = 0;
-			  }
 		  }
-
-//		  uart_send_message_float(accel_data_g[1]);
-//		  uart_send_message_float(accel_data_g[2]);
-//		  uart_send_message_float(gyro_data_dps[0]);
-//		  uart_send_message_float(gyro_data_dps[1]);
-//		  uart_send_message_float(gyro_data_dps[2]);
-
-//		  set_servo_angle(&htim3, TIM_CHANNEL_1, 90);
 	  }
   }
   /* USER CODE END 3 */
@@ -256,27 +236,6 @@ void uart_send_message_int16(int16_t value) {
 	HAL_UART_Transmit(&huart2, (uint8_t *)text, length_message, 1000);
 }
 
-void uart_send_message_hex(uint8_t value) {
-	char text[32];
-	int length_message = snprintf(text, sizeof(text), "0x%02X\r\n", value);
-	HAL_UART_Transmit(&huart2, (uint8_t *)text, length_message, 1000);
-}
-
-void uart_send_message_float(float value) {
-	char text[32];
-	int length_message = snprintf(text, sizeof(text), "%.2f\r\n", value);
-	HAL_UART_Transmit(&huart2, (uint8_t *)text, length_message, 1000);
-}
-void uart_send_message_2float(float value1, float value2) {
-	char text[32];
-	int length_message = snprintf(text, sizeof(text), "%.2f %.2f\r\n", value1, value2);
-	HAL_UART_Transmit(&huart2, (uint8_t *)text, length_message, 1000);
-}
-
-void uart_send_return_space(void) {
-	HAL_UART_Transmit(&huart2, (uint8_t *)"\r\n", 2, 1000);
-}
-
 HAL_StatusTypeDef IMU_init(void) {
 	HAL_StatusTypeDef state;
 
@@ -293,14 +252,10 @@ HAL_StatusTypeDef IMU_init(void) {
 		return HAL_ERROR;
 	}
 
-	uart_send_message_hex(Whoami);
-
 	state = HAL_I2C_Mem_Read(&hi2c1, IMU_ADDRESS, 0x6B, I2C_MEMADD_SIZE_8BIT, &pWR_MGMT_1, sizeof(pWR_MGMT_1), 1000);
 	if (state != HAL_OK) {
 		return state;
 	}
-	uart_send_message_hex(pWR_MGMT_1);
-
 	uint8_t no_sleep = pWR_MGMT_1 & 0xBF;
 	state = HAL_I2C_Mem_Write(&hi2c1, IMU_ADDRESS, 0x6B, I2C_MEMADD_SIZE_8BIT, &no_sleep, sizeof(no_sleep), 100);
 	if (state != HAL_OK) {
@@ -314,8 +269,6 @@ HAL_StatusTypeDef IMU_init(void) {
 	if ((pWR_MGMT_1 & 0x40) != 0x00) {
 		return HAL_ERROR;
 	}
-
-	uart_send_message_hex(pWR_MGMT_1);
 
 	return HAL_OK;
 }
@@ -355,8 +308,6 @@ HAL_StatusTypeDef calibrate_imu_gyro(int16_t *cal_gyro_avg) {
 }
 
 void set_servo_angle(TIM_HandleTypeDef *htim, uint32_t channel, float angle_deg) {
-	/*500 and 1000
-	 * try 250 and 1250*/
 	int pulse_min = 500;
 	int pulse_max = 1000;
 	if (angle_deg > 180) {
@@ -366,14 +317,6 @@ void set_servo_angle(TIM_HandleTypeDef *htim, uint32_t channel, float angle_deg)
 	}
 	uint32_t pulse_length = pulse_min + (angle_deg * (pulse_max - pulse_min) / 180);
 	__HAL_TIM_SET_COMPARE(htim, channel, pulse_length);
-
-	/*TEST
-//	  for (int i = 0; i <= 360; i++) {
-//		  int angle = (i > 180) ? 360 - i : i;
-//		  set_servo_angle(&htim3, TIM_CHANNEL_1, angle);
-//		  HAL_Delay(100);
-//	  }
- */
 }
 /* USER CODE END 4 */
 

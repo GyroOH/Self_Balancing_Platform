@@ -108,10 +108,9 @@ El ciclo se controla con `HAL_GetTick()` en lugar de `HAL_Delay()`. El filtro in
 ## Compilar y ejecutar
 
 1. Importar el proyecto en STM32CubeIDE.
-2. Activar *Use float with printf from newlib-nano* en *Properties > C/C++ Build > Settings > MCU Settings*.
-3. Compilar y cargar en la Nucleo.
-4. Dejar la bandeja quieta unos 6 segundos mientras se calibra.
-5. Ver la salida a 115200 baudios. Las columnas son el ángulo filtrado y la posición del servo:
+2. Compilar y cargar en la Nucleo.
+3. Dejar la bandeja quieta unos 6 segundos mientras se calibra.
+4. Opcional: ver a 115200 baudios el estado del arranque (0 = correcto) y los tres sesgos del giroscopio:
 
 ```
 picocom -b 115200 /dev/ttyACM0
